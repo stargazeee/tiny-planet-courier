@@ -1,0 +1,4 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1026; }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #fff; }
+canvas { display: block; }
