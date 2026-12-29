@@ -11,8 +11,11 @@ only on the client (`next/dynamic` with `ssr: false`).
 
 - **Phase 1 (done):** planet (radius 20), player movement, gravity toward the
   planet centre, pole-safe third-person camera, fixed-timestep movement.
-- Phase 2: parcels, houses, surface arrow, 3-minute timer, score, start /
-  pause / results screens.
+- **Phase 2 (done):** 1 post office + 8 houses, parcel pickup/delivery loop,
+  great-circle HUD arrow, 180-second timer, score with speed bonus
+  (100 per delivery + up to 50 based on average surface speed: walking pace
+  earns 0 bonus, sprint pace earns 50), start / pause (Esc) / results screens
+  with Play Again. The timer stops while paused or the tab is hidden.
 - Phase 3: obstacles (trees, rocks, ponds), jumping polish, touch controls.
 - Phase 4: visual polish and sound; CC0 `.glb` models with licences recorded
   here when added.
@@ -39,17 +42,24 @@ npm test        # Vitest unit tests for game logic
 npm run build   # production build
 ```
 
-## Test Phase 1 manually
+## Test Phase 2 manually
 
-1. Open the page — you should see a small green planet under a starry sky
-   with the courier standing on it.
-2. Hold `W` — the courier runs forward and the camera follows smoothly.
-   Keep holding to walk over the "pole" and around to the underside of the
-   planet: the courier must stay upright the whole way (no flipping).
-3. Press `Space` — the courier jumps away from the surface and lands again.
-4. Hold `Shift` + `W` — noticeably faster than walking.
-5. Press `A`/`D` — the courier turns left/right in place.
-6. Check the HUD: height, speed and Grounded/Airborne update live.
+1. Open the page — start screen over the planet. Click **Start round**.
+   You spawn at the post office and pick up a parcel immediately; the HUD
+   shows the target house, a tall glowing beacon marks it, and the arrow at
+   the top points the shortest way along the surface (rotate A/D until the
+   arrow points straight up, then run forward).
+2. Follow the beacon and walk into the house — delivery! Score increases by
+   100 plus a speed bonus (sprint for the full 50). The parcel disappears
+   from the courier's back and the objective switches back to the post
+   office. Repeat — the next target is never the same house twice.
+3. Press `Esc` — pause screen; timer and movement freeze. Resume with Esc
+   or the button. Switch tabs mid-round — the game auto-pauses.
+4. Let the 3-minute timer expire (or just wait) — results screen shows final
+   score and deliveries. **Play again** fully resets position, timer, score
+   and carrying state.
+5. Phase 1 checks still apply: walking over the pole/underside keeps you
+   upright; Space jumps; Shift+W sprints.
 
 ## Notes
 
