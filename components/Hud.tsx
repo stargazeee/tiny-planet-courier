@@ -42,7 +42,7 @@ function Overlay({ children }: { children: ReactNode }) {
         pointerEvents: "none",
       }}
     >
-      <div style={{ ...panel, pointerEvents: "auto", textAlign: "center", maxWidth: 440 }}>
+      <div className="overlay-panel" style={{ ...panel, pointerEvents: "auto", textAlign: "center" }}>
         {children}
       </div>
     </div>
@@ -66,11 +66,11 @@ export default function Hud({ onPlayAgain }: { onPlayAgain: () => void }) {
       {/* In-round HUD */}
       {(phase === "playing" || phase === "paused") && (
         <>
-          <div style={{ position: "absolute", top: 16, left: 16, ...panel, pointerEvents: "none" }}>
-            <div style={{ fontSize: 26, fontWeight: 800, lineHeight: 1 }}>
+          <div className="hud-left" style={{ position: "absolute", ...panel, pointerEvents: "none" }}>
+            <div className="hud-time" style={{ fontWeight: 800, lineHeight: 1 }}>
               {formatTime(timeLeft)}
             </div>
-            <div style={{ marginTop: 8, fontSize: 15, lineHeight: 1.6 }}>
+            <div className="hud-info" style={{ marginTop: 8 }}>
               🏆 Score: <strong>{score}</strong>
               <br />
               📦 Deliveries: <strong>{deliveries}</strong>
@@ -83,11 +83,9 @@ export default function Hud({ onPlayAgain }: { onPlayAgain: () => void }) {
 
           {/* Camera-relative arrow to the current objective */}
           <div
+            className="hud-arrow"
             style={{
               position: "absolute",
-              top: 16,
-              left: "50%",
-              transform: "translateX(-50%)",
               ...panel,
               pointerEvents: "none",
               display: "flex",
@@ -98,8 +96,8 @@ export default function Hud({ onPlayAgain }: { onPlayAgain: () => void }) {
             }}
           >
             <div
+              className="hud-arrow-glyph"
               style={{
-                fontSize: 38,
                 lineHeight: 1,
                 color: "#ffd54a",
                 transform: `rotate(${arrowAngleDeg}deg)`,
@@ -126,6 +124,10 @@ export default function Hud({ onPlayAgain }: { onPlayAgain: () => void }) {
           </p>
           <p style={{ opacity: 0.75, fontSize: 14, lineHeight: 1.6, margin: "0 0 14px" }}>
             W/S move · A/D turn · Shift sprint · Space jump · Esc pause
+            <br />
+            Trees and rocks block you (jump the rocks!); ponds slow you down.
+            On touch screens use the joystick (full forward = sprint), ⤒
+            jump and ❚❚ pause buttons.
           </p>
           <button type="button" style={button} onClick={startGame}>
             Start round

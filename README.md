@@ -16,7 +16,14 @@ only on the client (`next/dynamic` with `ssr: false`).
   (100 per delivery + up to 50 based on average surface speed: walking pace
   earns 0 bonus, sprint pace earns 50), start / pause (Esc) / results screens
   with Play Again. The timer stops while paused or the tab is hidden.
-- Phase 3: obstacles (trees, rocks, ponds), jumping polish, touch controls.
+- **Phase 3 (done):** solid trees/rocks with sphere circle-collider sliding,
+  ponds that halve grounded speed, jumping (clears rocks and ponds, not
+  trees; no double jump; camera does not bob), seeded obstacle placement
+  with clear space around buildings, and touch controls (virtual joystick —
+  full forward sprints — jump and pause buttons, multi-touch, safe-area
+  aware HUD). Collision/jump/touch logic is pure TypeScript in
+  `game/obstacles.ts` / `game/touch.ts` / `game/logic.ts`, tested in
+  `game/obstacles.test.ts` / `game/touch.test.ts`.
 - Phase 4: visual polish and sound; CC0 `.glb` models with licences recorded
   here when added.
 - Phase 5: Supabase leaderboard with nickname submission (Row Level Security:
@@ -60,6 +67,23 @@ npm run build   # production build
    and carrying state.
 5. Phase 1 checks still apply: walking over the pole/underside keeps you
    upright; Space jumps; Shift+W sprints.
+
+## Test Phase 3 manually
+
+1. Desktop: trees and rocks block you — you slide around them instead of
+   sticking. Jump (Space) over a rock to clear it; jumping into a tree
+   still gets blocked. Run through a blue pond: speed halves while
+   grounded in it, and jumping over a pond avoids the slowdown.
+2. No double jump: press Space again mid-air — nothing happens. The camera
+   stays steady while you jump (no bobbing).
+3. Touch (phone, or DevTools device emulation with touch): joystick appears
+   bottom-left, jump button bottom-right, pause top-right — desktop browser
+   without touch shows none of these. Drag the stick (push fully forward to
+   sprint), and hold the stick while tapping jump with another finger —
+   both work at once. Page must not scroll or zoom while playing.
+4. Portrait and landscape on a phone: HUD stays inside the screen and clear
+   of notches/home indicators; pause button pauses and the overlay Resume
+   button works.
 
 ## Notes
 

@@ -18,6 +18,8 @@ export interface PlayerInput {
   sprint: boolean;
   /** Edge-triggered: true only on the step the jump key was pressed. */
   jump: boolean;
+  /** Optional speed multiplier (e.g. 0.5 in a pond). Default 1. */
+  speedFactor?: number;
 }
 
 export interface PlayerState {
@@ -84,7 +86,7 @@ export function stepPlayer(state: PlayerState, input: PlayerInput, dt: number): 
 
   // 2) Move along the sphere: rotate the position around the axis
   //    perpendicular to up x moveDir by distance / radius.
-  const speed = input.sprint ? SPRINT_SPEED : WALK_SPEED;
+  const speed = (input.sprint ? SPRINT_SPEED : WALK_SPEED) * (input.speedFactor ?? 1);
   const distance = input.forward * speed * dt;
   if (distance !== 0) {
     const oldUp = up.clone();
@@ -136,6 +138,8 @@ export function dampFactor(lambda: number, dt: number): number {
 /**
  * Desired camera position for a third-person follow camera:
  * behind and above the player relative to the surface normal.
+ * Anchored on the player's surface point (jump height ignored), so the
+ * camera does not bob or shake while jumping.
  * Pure function — rendering code applies smoothing on top of this.
  */
 export function desiredCameraPosition(
@@ -147,15 +151,16 @@ export function desiredCameraPosition(
   const up = surfaceNormal(state.position, new THREE.Vector3());
   const forward = getForward(state, new THREE.Vector3());
   out
-    .copy(state.position)
+    .copy(up)
+    .multiplyScalar(PLANET_RADIUS)
     .addScaledVector(forward, -distance)
     .addScaledVector(up, height);
   return out;
 }
 
-/** Point the camera at (player position + a little up). Pure helper. */
+/** Point the camera at (surface point + a little up). Pure helper. */
 export function cameraLookTarget(state: PlayerState, out = new THREE.Vector3()): THREE.Vector3 {
   const up = surfaceNormal(state.position, new THREE.Vector3());
-  out.copy(state.position).addScaledVector(up, 1.6);
+  out.copy(up).multiplyScalar(PLANET_RADIUS).addScaledVector(up, 1.6);
   return out;
 }

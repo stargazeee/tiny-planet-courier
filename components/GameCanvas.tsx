@@ -10,11 +10,20 @@ import {
   cameraLookTarget,
   dampFactor,
   desiredCameraPosition,
+  getHeight,
   stepPlayer,
   surfaceNormal,
   type PlayerInput,
   type PlayerState,
 } from "@/game/logic";
+import {
+  OBSTACLE_SEED,
+  createObstacles,
+  resolveCollisions,
+  speedFactorAt,
+  type Obstacle,
+} from "@/game/obstacles";
+import { mergeStickInput, type StickInput } from "@/game/touch";
 import {
   arrowAngleDeg,
   createLayout,
@@ -30,72 +39,74 @@ import {
 } from "@/game/rules";
 import { useGameStore } from "@/game/store";
 import Hud from "@/components/Hud";
+import TouchControls from "@/components/TouchControls";
 
-/** Deterministic pseudo-random scenery placement, kept clear of buildings. */
-function sceneryMatrices(count: number, layout: Layout): THREE.Matrix4[] {
-  const seed = mulberry32(12345);
-  const siteDirs = [layout.postOffice, ...layout.houses].map((s) => s.direction);
-  const minDot = Math.cos(0.22); // ~12.6 degrees of arc around each building
-  const out: THREE.Matrix4[] = [];
-  const pos = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  const scale = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 1, 0);
-  let guard = 0;
-  while (out.length < count && guard++ < count * 40) {
-    let dir = new THREE.Vector3(seed() * 2 - 1, seed() * 2 - 1, seed() * 2 - 1);
-    if (dir.lengthSq() < 0.01) dir.set(1, 0, 0);
-    dir.normalize();
-    if (siteDirs.some((d) => dir.dot(d) > minDot)) continue;
-    pos.copy(dir).multiplyScalar(PLANET_RADIUS);
-    quat.setFromUnitVectors(up, dir);
-    const s = 0.8 + seed() * 0.7;
-    scale.set(s, s, s);
-    out.push(new THREE.Matrix4().compose(pos, quat.clone(), scale));
-  }
-  return out;
-}
-
-function mulberry32(a: number) {
-  return function () {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const DECOR_COUNT = 60;
-
-function Scenery({ layout }: { layout: Layout }) {
+/** Instanced obstacle rendering, driven by the same data used for collision. */
+function ObstaclesView({ obstacles }: { obstacles: Obstacle[] }) {
   const trunks = useRef<THREE.InstancedMesh>(null);
   const canopies = useRef<THREE.InstancedMesh>(null);
-  const matrices = useMemo(() => sceneryMatrices(DECOR_COUNT, layout), [layout]);
+  const rocks = useRef<THREE.InstancedMesh>(null);
+  const ponds = useRef<THREE.InstancedMesh>(null);
+  const trees = useMemo(() => obstacles.filter((o) => o.kind === "tree"), [obstacles]);
+  const rockList = useMemo(() => obstacles.filter((o) => o.kind === "rock"), [obstacles]);
+  const pondList = useMemo(() => obstacles.filter((o) => o.kind === "pond"), [obstacles]);
 
   useEffect(() => {
     const m = new THREE.Matrix4();
     const offset = new THREE.Matrix4();
-    matrices.forEach((base, i) => {
-      trunks.current?.setMatrixAt(i, base);
-      // Canopy sits 1.6 units above the surface point along local up * scale.
-      const s = base.elements[0];
-      offset.makeTranslation(0, 1.9 / Math.max(s, 0.001), 0);
+    const base = new THREE.Matrix4();
+    const setFrom = (
+      mesh: THREE.InstancedMesh | null,
+      list: Obstacle[],
+      make: (o: Obstacle) => void,
+    ) => {
+      list.forEach((o, i) => {
+        base.compose(o.position, o.quaternion, new THREE.Vector3(1, 1, 1));
+        make(o);
+        mesh?.setMatrixAt(i, m);
+      });
+      if (mesh) mesh.instanceMatrix.needsUpdate = true;
+    };
+    // Tree trunks (offset up 0.6 * scale)
+    setFrom(trunks.current, trees, (o) => {
+      offset.makeScale(o.scale, o.scale, o.scale).setPosition(0, 0.6 * o.scale, 0);
       m.multiplyMatrices(base, offset);
-      canopies.current?.setMatrixAt(i, m);
     });
-    if (trunks.current) trunks.current.instanceMatrix.needsUpdate = true;
-    if (canopies.current) canopies.current.instanceMatrix.needsUpdate = true;
-  }, [matrices]);
+    // Tree canopies (cone centre above the trunk)
+    setFrom(canopies.current, trees, (o) => {
+      offset.makeScale(o.scale, o.scale, o.scale).setPosition(0, 2.1 * o.scale, 0);
+      m.multiplyMatrices(base, offset);
+    });
+    // Rocks (flattened dodecahedra, radius matches collider)
+    setFrom(rocks.current, rockList, (o) => {
+      const s = o.radius;
+      offset.makeScale(s, s * 0.62, s).setPosition(0, s * 0.3, 0);
+      m.multiplyMatrices(base, offset);
+    });
+    // Ponds (flat discs just above the surface)
+    setFrom(ponds.current, pondList, (o) => {
+      offset.makeScale(o.radius, 1, o.radius).setPosition(0, 0.04, 0);
+      m.multiplyMatrices(base, offset);
+    });
+  }, [trees, rockList, pondList]);
 
   return (
     <group>
-      <instancedMesh ref={trunks} args={[undefined, undefined, DECOR_COUNT]} castShadow>
+      <instancedMesh ref={trunks} args={[undefined, undefined, Math.max(trees.length, 1)]} castShadow>
         <cylinderGeometry args={[0.12, 0.18, 1.2, 6]} />
         <meshStandardMaterial color="#7a4a21" flatShading />
       </instancedMesh>
-      <instancedMesh ref={canopies} args={[undefined, undefined, DECOR_COUNT]} castShadow>
+      <instancedMesh ref={canopies} args={[undefined, undefined, Math.max(trees.length, 1)]} castShadow>
         <coneGeometry args={[0.9, 2.2, 7]} />
         <meshStandardMaterial color="#2e7d32" flatShading />
+      </instancedMesh>
+      <instancedMesh ref={rocks} args={[undefined, undefined, Math.max(rockList.length, 1)]} castShadow receiveShadow>
+        <dodecahedronGeometry args={[1, 0]} />
+        <meshStandardMaterial color="#8d8d99" flatShading roughness={0.95} />
+      </instancedMesh>
+      <instancedMesh ref={ponds} args={[undefined, undefined, Math.max(pondList.length, 1)]} receiveShadow>
+        <cylinderGeometry args={[1, 1, 0.07, 24]} />
+        <meshStandardMaterial color="#2196f3" transparent opacity={0.78} roughness={0.25} />
       </instancedMesh>
     </group>
   );
@@ -234,6 +245,8 @@ interface SimRefs {
   round: RoundState;
   rng: Rng;
   input: PlayerInput;
+  touch: StickInput;
+  touchJumpQueued: boolean;
   accumulator: number;
   jumpQueued: boolean;
   camPos: THREE.Vector3;
@@ -242,7 +255,7 @@ interface SimRefs {
   lastPos: THREE.Vector3;
 }
 
-function Simulation({ sim, layout }: { sim: SimRefs; layout: Layout }) {
+function Simulation({ sim, layout, obstacles }: { sim: SimRefs; layout: Layout; obstacles: Obstacle[] }) {
   const camera = useThree((s) => s.camera);
   const desired = useRef(new THREE.Vector3());
   const look = useRef(new THREE.Vector3());
@@ -260,8 +273,16 @@ function Simulation({ sim, layout }: { sim: SimRefs; layout: Layout }) {
       sim.accumulator += dt;
       let steps = 0;
       while (sim.accumulator >= FIXED_STEP && steps < 10) {
-        stepPlayer(sim.state, { ...sim.input, jump: sim.jumpQueued }, FIXED_STEP);
+        const effective = mergeStickInput(sim.input, sim.touch);
+        const speedFactor = speedFactorAt(obstacles, sim.state.position, getHeight(sim.state));
+        stepPlayer(
+          sim.state,
+          { ...effective, jump: sim.jumpQueued || sim.touchJumpQueued, speedFactor },
+          FIXED_STEP,
+        );
         sim.jumpQueued = false;
+        sim.touchJumpQueued = false;
+        resolveCollisions(sim.state, obstacles);
         sim.accumulator -= FIXED_STEP;
         steps++;
         const ev = updateGame(sim.round, layout, sim.state.position, FIXED_STEP, sim.rng);
@@ -277,6 +298,10 @@ function Simulation({ sim, layout }: { sim: SimRefs; layout: Layout }) {
       sim.input.forward = 0;
       sim.input.turn = 0;
       sim.input.sprint = false;
+      sim.touch.forward = 0;
+      sim.touch.turn = 0;
+      sim.touch.sprint = false;
+      sim.touchJumpQueued = false;
       sim.jumpQueued = false;
       sim.accumulator = 0;
       sim.lastPos.copy(sim.state.position);
@@ -327,6 +352,7 @@ function Simulation({ sim, layout }: { sim: SimRefs; layout: Layout }) {
 
 export default function GameCanvas() {
   const layout = useMemo(() => createLayout(), []);
+  const obstacles = useMemo(() => createObstacles(layout, OBSTACLE_SEED), [layout]);
   const sim = useRef<SimRefs | null>(null);
   if (!sim.current) {
     const state = spawnPlayerState(layout);
@@ -336,6 +362,8 @@ export default function GameCanvas() {
       round: createRoundState(),
       rng: Math.random,
       input: { forward: 0, turn: 0, sprint: false, jump: false },
+      touch: { forward: 0, turn: 0, sprint: false },
+      touchJumpQueued: false,
       accumulator: 0,
       jumpQueued: false,
       camPos,
@@ -344,6 +372,16 @@ export default function GameCanvas() {
       lastPos: state.position.clone(),
     };
   }
+
+  const handleTouchStick = (forward: number, turn: number, sprint: boolean) => {
+    const t = sim.current!.touch;
+    t.forward = forward;
+    t.turn = turn;
+    t.sprint = sprint;
+  };
+  const handleTouchJump = () => {
+    sim.current!.touchJumpQueued = true;
+  };
 
   const handlePlayAgain = () => {
     const s = sim.current!;
@@ -356,6 +394,8 @@ export default function GameCanvas() {
     s.input.forward = 0;
     s.input.turn = 0;
     s.input.sprint = false;
+    s.touch = { forward: 0, turn: 0, sprint: false };
+    s.touchJumpQueued = false;
     s.accumulator = 0;
     s.jumpQueued = false;
     s.camPos.copy(desiredCameraPosition(s.state));
@@ -423,7 +463,10 @@ export default function GameCanvas() {
   const grounded = useGameStore((s) => s.grounded);
 
   return (
-    <div style={{ height: "100vh", width: "100vw", position: "relative" }}>
+    <div
+      className="game-root"
+      style={{ height: "100vh", width: "100vw", position: "relative", touchAction: "none" }}
+    >
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -451,20 +494,20 @@ export default function GameCanvas() {
           <sphereGeometry args={[PLANET_RADIUS, 48, 32]} />
           <meshStandardMaterial color="#58b368" flatShading roughness={0.9} />
         </mesh>
-        <Scenery layout={layout} />
+        <ObstaclesView obstacles={obstacles} />
         <Buildings layout={layout} />
         <Beacon layout={layout} />
         <PlayerRig state={sim.current.state} />
-        <Simulation sim={sim.current} layout={layout} />
+        <Simulation sim={sim.current} layout={layout} obstacles={obstacles} />
       </Canvas>
 
       <Hud onPlayAgain={handlePlayAgain} />
+      <TouchControls onStick={handleTouchStick} onJump={handleTouchJump} />
 
       <div
+        className="debug-chip"
         style={{
           position: "absolute",
-          bottom: 12,
-          right: 14,
           fontSize: 12,
           opacity: 0.75,
           background: "rgba(8,12,28,0.55)",
